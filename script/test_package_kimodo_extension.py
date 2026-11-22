@@ -1,0 +1,45 @@
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+from zipfile import ZipFile
+
+from package_kimodo_extension import PAYLOAD, package
+
+
+OPENSSL = shutil.which("openssl") or str(Path("C:/Program Files/Git/usr/bin/openssl.exe"))
+
+
+class KimodoPackageTests(unittest.TestCase):
+    def test_release_manifest_authenticates_each_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in PAYLOAD:
+                (root / name).write_bytes(name.encode())
+            key = root / "test-key.pem"
+            subprocess.run([OPENSSL, "genpkey", "-algorithm", "ED25519", "-out", str(key)], check=True)
+            archive_path = root / "extension.zip"
+            package(root, archive_path, "0.1.0", "0.4.0", key, OPENSSL)
+
+            with ZipFile(archive_path) as archive:
+                manifest = archive.read("manifest.json")
+                (root / "manifest.json").write_bytes(manifest)
+                (root / "signature").write_bytes(archive.read("manifest.sig"))
+                metadata = json.loads(manifest)
+                self.assertEqual(metadata["minimumStudioVersion"], "0.4.0")
+                self.assertEqual(set(metadata["files"]), set(PAYLOAD))
+                for name, digest in metadata["files"].items():
+                    self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), digest)
+
+            verify = [OPENSSL, "pkeyutl", "-verify", "-rawin", "-inkey", str(key),
+                      "-in", str(root / "manifest.json"), "-sigfile", str(root / "signature")]
+            self.assertEqual(subprocess.run(verify, capture_output=True).returncode, 0)
+            (root / "manifest.json").write_bytes(manifest.replace(b"0.4.0", b"0.3.0"))
+            self.assertNotEqual(subprocess.run(verify, capture_output=True).returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
