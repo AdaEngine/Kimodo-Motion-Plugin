@@ -9,11 +9,13 @@ import subprocess
 import sys
 from uuid import UUID
 
+from retarget import make_clip, rig_transforms
 
-PROTOCOL_VERSION = 1
+
+PROTOCOL_VERSION = 2
 MODEL_REFERENCE = "nvidia/Kimodo-SOMA-RP-v1.2@0e3c89024d896064b6851201373f7834784a386b"
 FRAMES_PER_SECOND = 30
-MAXIMUM_REQUEST_BYTES = 8192
+MAXIMUM_REQUEST_BYTES = 8 * 1024 * 1024
 
 
 def emit(status, job_id=None):
@@ -33,13 +35,16 @@ def read_request(path):
     job_id = request.get("jobID")
     prompt = request.get("prompt")
     duration = request.get("duration")
+    binding = request.get("binding")
     if not isinstance(job_id, str) or str(UUID(job_id)) != job_id:
         raise ValueError("Invalid job ID")
     if not isinstance(prompt, str) or not prompt.strip() or "\0" in prompt or len(prompt.encode("utf-8")) > 4096:
         raise ValueError("Invalid description")
     if type(duration) not in (int, float) or not 1 <= duration <= 10 or not math.isfinite(duration):
         raise ValueError("Invalid duration")
-    return job_id, prompt, duration
+    if not isinstance(binding, dict) or not isinstance(binding.get("nodes"), list) or not 1 <= len(binding["nodes"]) <= 16384:
+        raise ValueError("Invalid clip binding")
+    return job_id, prompt, duration, binding
 
 
 def generate(prompt, duration, output):
@@ -94,9 +99,14 @@ def motion_result(job_id, path):
 
 def run(path):
     try:
-        job_id, prompt, duration = read_request(path)
+        job_id, prompt, duration, binding = read_request(path)
     except (OSError, ValueError):
         emit("invalidRequest")
+        return 2
+    try:
+        rig = rig_transforms(binding)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        emit("unsupportedRig", job_id)
         return 2
 
     os.environ.setdefault("TEXT_ENCODER_DEVICE", "cpu")
@@ -112,15 +122,16 @@ def run(path):
         return 4
 
     output = path.parent / "kimodo"
-    staged = path.parent / "motion.json.tmp"
+    staged = path.parent / "clip.json.tmp"
     emit("generating", job_id)
     try:
         with contextlib.redirect_stdout(sys.stderr):
             generate(prompt, duration, output)
-            result = motion_result(job_id, output.with_suffix(".npz"))
+            motion = motion_result(job_id, output.with_suffix(".npz"))
+            result = {"protocolVersion": PROTOCOL_VERSION, "jobID": job_id, "clip": make_clip(rig, motion)}
         with staged.open("x", encoding="utf-8") as motion_file:
             json.dump(result, motion_file, allow_nan=False, separators=(",", ":"))
-        staged.replace(path.parent / "motion.json")
+        staged.replace(path.parent / "clip.json")
     except (Exception, SystemExit) as error:
         failure = error
         seen = set()

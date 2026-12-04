@@ -50,7 +50,7 @@ jobs:
           mkdir -p build/kimodo
           uv build --python 3.11 --wheel --out-dir "$PWD/build/kimodo" "$RUNNER_TEMP/kimodo-upstream"
           python -m pip wheel --no-deps --wheel-dir build/kimodo antlr4-python3-runtime==4.9.3
-          cp Tools/Kimodo/{worker.py,launch.sh,pyproject.toml} build/kimodo/
+          cp Tools/Kimodo/{worker.py,retarget.py,launch.sh,pyproject.toml} build/kimodo/
           cp "$RUNNER_TEMP/kimodo-upstream/LICENSE" build/kimodo/
           printf '\n\nAda Studio extension code (MIT)\n\n' >> build/kimodo/LICENSE
           cat LICENSE >> build/kimodo/LICENSE
@@ -62,7 +62,7 @@ jobs:
           uv lock --project build/kimodo --python 3.11
           uv sync --project build/kimodo --python 3.11 --locked --no-dev --no-build
           uv run --project build/kimodo --no-sync kimodo_gen --help
-      - name: Sign the ZIP using the Studio release key
+      - name: Sign the ZIP using the extension publisher key
         env:
           EXTENSION_VERSION: ${{ inputs.version }}
           MINIMUM_STUDIO: ${{ vars.KIMODO_MINIMUM_STUDIO_VERSION }}
@@ -81,10 +81,11 @@ jobs:
           version=${EXTENSION_VERSION:-${GITHUB_REF_NAME#kimodo-v}}
           python script/package_kimodo_extension.py --payload build/kimodo --version "$version" --minimum-studio "$MINIMUM_STUDIO" \
             --signing-key "$key" --output "dist/AdaStudio-Kimodo-$version-windows-x64.zip"
+          printf '%s' "$actual" | base64 -d | sha256sum | cut -d ' ' -f 1 > dist/publisher-sha256.txt
       - uses: actions/upload-artifact@v4
         with:
           name: kimodo-windows-x64
-          path: dist/*.zip
+          path: dist/*
           if-no-files-found: error
 
   release:
@@ -102,4 +103,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --verify-tag --draft --title "Kimodo for Ada Studio $GITHUB_REF_NAME" --generate-notes
+        run: |
+          printf 'Publisher signing key fingerprint (SHA-256)\n\n`%s`\n' "$(cat dist/publisher-sha256.txt)" > release-notes.md
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/publisher-sha256.txt --verify-tag --draft \
+            --title "Kimodo for Ada Studio $GITHUB_REF_NAME" --notes-file release-notes.md --generate-notes
