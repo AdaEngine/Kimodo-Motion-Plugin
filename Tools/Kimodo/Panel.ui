@@ -1,0 +1,119 @@
+format: ada.ui
+schemaVersion: 1
+inputs:
+  - {name: prompt, type: string, defaultValue: ''}
+  - {name: duration, type: string, defaultValue: '4'}
+  - {name: clipName, type: string, defaultValue: Kimodo motion}
+  - {name: model, type: string, defaultValue: ''}
+  - {name: status, type: string, defaultValue: ''}
+  - {name: busy, type: bool, defaultValue: false}
+  - {name: saving, type: bool, defaultValue: false}
+  - {name: showForm, type: bool, defaultValue: true}
+  - {name: showResult, type: bool, defaultValue: false}
+  - {name: showGenerate, type: bool, defaultValue: true}
+  - {name: modelLabel, type: string, defaultValue: Model}
+  - {name: promptLabel, type: string, defaultValue: Describe the movement}
+  - {name: promptHint, type: string, defaultValue: Takes two steps and waves}
+  - {name: durationLabel, type: string, defaultValue: Duration in seconds (1–10)}
+  - {name: clipLabel, type: string, defaultValue: Clip name}
+  - {name: generateLabel, type: string, defaultValue: Generate}
+  - {name: cancelLabel, type: string, defaultValue: Cancel}
+  - {name: discardLabel, type: string, defaultValue: Discard}
+  - {name: saveLabel, type: string, defaultValue: Save Clip…}
+actions:
+  - {name: generate}
+  - {name: cancel}
+  - {name: discard}
+  - {name: save}
+root:
+  id: kimodo
+  type: VStack
+  arguments:
+    spacing: {value: 8}
+    alignment: {value: leading}
+  children:
+    - id: target
+      type: HStack
+      children:
+        - {id: model-label, type: Text, arguments: {text: {binding: modelLabel}}}
+        - {id: target-space, type: Spacer}
+        - {id: model, type: Text, arguments: {text: {binding: model}}}
+    - {id: model-divider, type: Divider}
+    - id: content-scroll
+      type: ScrollView
+      arguments: {axis: {value: vertical}}
+      modifiers:
+        - {id: content-space, type: flexibleFrame, arguments: {minHeight: {value: 148}}}
+      children:
+        - id: content
+          type: VStack
+          arguments: {spacing: {value: 8}, alignment: {value: leading}}
+          children:
+            - id: fields
+              type: If
+              arguments: {condition: {binding: showForm}}
+              children:
+                - id: request-fields
+                  type: VStack
+                  arguments: {spacing: {value: 6}, alignment: {value: leading}}
+                  modifiers:
+                    - {id: lock-request, type: disabled, arguments: {value: {binding: busy}}}
+                  children:
+                    - {id: prompt-label, type: Text, arguments: {text: {binding: promptLabel}}}
+                    - id: prompt
+                      type: TextEditor
+                      arguments:
+                        text: {binding: prompt}
+                        placeholder: {binding: promptHint}
+                        showsLineNumbers: {value: false}
+                        wrapsLines: {value: true}
+                      modifiers:
+                        - {id: prompt-height, type: frame, arguments: {height: {value: 64}}}
+                        - {id: prompt-accessibility, type: accessibilityIdentifier, arguments: {value: {value: kimodo.prompt}}}
+                    - {id: duration-label, type: Text, arguments: {text: {binding: durationLabel}}}
+                    - id: duration
+                      type: TextField
+                      arguments: {text: {binding: duration}, placeholder: {binding: durationLabel}}
+            - id: preview-fields
+              type: If
+              arguments: {condition: {binding: showResult}}
+              children:
+                - id: clip-fields
+                  type: VStack
+                  arguments: {spacing: {value: 6}, alignment: {value: leading}}
+                  children:
+                    - {id: clip-label, type: Text, arguments: {text: {binding: clipLabel}}}
+                    - id: clip-name
+                      type: TextField
+                      arguments: {text: {binding: clipName}, placeholder: {binding: clipLabel}}
+                      modifiers:
+                        - {id: lock-name, type: disabled, arguments: {value: {binding: saving}}}
+    - {id: status, type: Text, arguments: {text: {binding: status}}}
+    - {id: action-divider, type: Divider}
+    - id: actions
+      type: HStack
+      arguments: {spacing: {value: 6}}
+      children:
+        - {id: action-space, type: Spacer}
+        - id: generate-state
+          type: If
+          arguments: {condition: {binding: showGenerate}}
+          children:
+            - {id: generate, type: Button, arguments: {title: {binding: generateLabel}}, actions: {action: generate}}
+        - id: busy-state
+          type: If
+          arguments: {condition: {binding: busy}}
+          children:
+            - {id: cancel, type: Button, arguments: {title: {binding: cancelLabel}}, actions: {action: cancel}}
+        - id: result-state
+          type: If
+          arguments: {condition: {binding: showResult}}
+          children:
+            - id: result-actions
+              type: HStack
+              arguments: {spacing: {value: 6}}
+              modifiers:
+                - {id: lock-result, type: disabled, arguments: {value: {binding: saving}}}
+              children:
+                - {id: discard, type: Button, arguments: {title: {binding: discardLabel}}, actions: {action: discard}}
+                - {id: save, type: Button, arguments: {title: {binding: saveLabel}}, actions: {action: save}}

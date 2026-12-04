@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
-from package_kimodo_extension import PAYLOAD, package
+from package_kimodo_extension import COMMON_PAYLOAD, PLATFORMS, package
 
 
 OPENSSL = shutil.which("openssl") or str(Path("C:/Program Files/Git/usr/bin/openssl.exe"))
@@ -15,14 +15,20 @@ OPENSSL = shutil.which("openssl") or str(Path("C:/Program Files/Git/usr/bin/open
 
 class KimodoPackageTests(unittest.TestCase):
     def test_release_manifest_authenticates_each_file(self):
+        for platform, binaries in PLATFORMS.items():
+            with self.subTest(platform=platform):
+                self.check_signed_release(platform, binaries)
+
+    def check_signed_release(self, platform, binaries):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name in PAYLOAD:
+            payload = COMMON_PAYLOAD + binaries
+            for name in payload:
                 (root / name).write_bytes(name.encode())
             key = root / "test-key.pem"
             subprocess.run([OPENSSL, "genpkey", "-algorithm", "ED25519", "-out", str(key)], check=True)
             archive_path = root / "extension.zip"
-            package(root, archive_path, "0.1.0", "0.4.0", key, OPENSSL)
+            package(root, archive_path, "0.1.0", "0.4.0", key, OPENSSL, platform=platform)
 
             with ZipFile(archive_path) as archive:
                 manifest = archive.read("manifest.json")
@@ -30,7 +36,16 @@ class KimodoPackageTests(unittest.TestCase):
                 (root / "signature").write_bytes(archive.read("manifest.sig"))
                 metadata = json.loads(manifest)
                 self.assertEqual(metadata["minimumStudioVersion"], "0.4.0")
-                self.assertEqual(set(metadata["files"]), set(PAYLOAD))
+                self.assertEqual(metadata.get("entryPoint"), "Kimodo.ada")
+                self.assertEqual(metadata.get("transport"), "native")
+                self.assertEqual(metadata["platform"], platform)
+                self.assertEqual(metadata["protocolVersion"], 4)
+                self.assertEqual(metadata["worker"], binaries[0])
+                self.assertNotIn("distribution", metadata)
+                self.assertIn("Panel.ui", metadata["files"])
+                self.assertIn("retarget.py", metadata["files"])
+                self.assertNotIn("panel", metadata)
+                self.assertEqual(set(metadata["files"]), set(payload))
                 for name, digest in metadata["files"].items():
                     self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), digest)
 

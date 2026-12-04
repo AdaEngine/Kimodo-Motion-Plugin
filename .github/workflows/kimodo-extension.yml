@@ -1,4 +1,4 @@
-name: Kimodo extension for Windows
+name: Native Kimodo extensions
 
 on:
   push:
@@ -17,22 +17,37 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        runner: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
       - name: Test the worker, launcher, and package manifest
+        shell: bash
         run: |
           python script/test_kimodo_worker.py
           python script/test_package_kimodo_extension.py
-          bash -n Tools/Kimodo/launch.sh
+          go build -o "$RUNNER_TEMP/kimodo-launcher" Tools/Kimodo/launch.go
 
   package:
     if: startsWith(github.ref, 'refs/tags/kimodo-v') || github.event_name == 'workflow_dispatch'
     needs: test
-    runs-on: ubuntu-22.04
+    strategy:
+      matrix:
+        include:
+          - runner: windows-2022
+            platform: windows-x64
+          - runner: ubuntu-24.04
+            platform: linux-x64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -41,16 +56,31 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: '0.9.13'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
       - name: Build the pinned Kimodo distribution
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libeigen3-dev
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export CMAKE_GENERATOR='Visual Studio 17 2022'
+            suffix=.exe
+            project=Tools/Kimodo/pyproject.windows.toml
+          else
+            sudo apt-get update
+            sudo apt-get install -y libeigen3-dev
+            suffix=
+            project=Tools/Kimodo/pyproject.toml
+          fi
           git clone --filter=blob:none https://github.com/nv-tlabs/kimodo.git "$RUNNER_TEMP/kimodo-upstream"
           git -C "$RUNNER_TEMP/kimodo-upstream" checkout --detach e1c219c99b4b94ba48be1fb6a1cbc64ecee4c954
           mkdir -p build/kimodo
-          uv build --python 3.11 --wheel --out-dir "$PWD/build/kimodo" "$RUNNER_TEMP/kimodo-upstream"
+          uv build --python 3.12 --wheel --out-dir "$PWD/build/kimodo" "$RUNNER_TEMP/kimodo-upstream"
           python -m pip wheel --no-deps --wheel-dir build/kimodo antlr4-python3-runtime==4.9.3
-          cp Tools/Kimodo/{worker.py,launch.sh,pyproject.toml} build/kimodo/
+          cp Tools/Kimodo/{Kimodo.ada,Panel.ui,worker.py,retarget.py} build/kimodo/
+          cp "$project" build/kimodo/pyproject.toml
+          go build -trimpath -ldflags '-s -w' -o "build/kimodo/launch$suffix" Tools/Kimodo/launch.go
           cp "$RUNNER_TEMP/kimodo-upstream/LICENSE" build/kimodo/
           printf '\n\nAda Studio extension code (MIT)\n\n' >> build/kimodo/LICENSE
           cat LICENSE >> build/kimodo/LICENSE
@@ -58,12 +88,14 @@ jobs:
             curl --fail --silent --show-error --location "https://raw.githubusercontent.com/astral-sh/uv/0.9.13/LICENSE-$license" \
               --output "build/kimodo/UV-LICENSE-$license"
           done
-          cp "$(command -v uv)" build/kimodo/uv
-          uv lock --project build/kimodo --python 3.11
-          uv sync --project build/kimodo --python 3.11 --locked --no-dev --no-build
+          cp "$(command -v "uv$suffix")" "build/kimodo/uv$suffix"
+          uv lock --project build/kimodo --python 3.12
+          uv sync --project build/kimodo --python 3.12 --locked --no-dev --no-build
           uv run --project build/kimodo --no-sync kimodo_gen --help
-      - name: Sign the ZIP using the Studio release key
+      - name: Sign the ZIP using the extension publisher key
+        shell: bash
         env:
+          PLATFORM: ${{ matrix.platform }}
           EXTENSION_VERSION: ${{ inputs.version }}
           MINIMUM_STUDIO: ${{ vars.KIMODO_MINIMUM_STUDIO_VERSION }}
           KIMODO_PRIVATE_KEY: ${{ secrets.KIMODO_RELEASE_PRIVATE_KEY }}
@@ -79,12 +111,13 @@ jobs:
           actual=$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | base64 -w0)
           test "$actual" = "$KIMODO_PUBLIC_KEY"
           version=${EXTENSION_VERSION:-${GITHUB_REF_NAME#kimodo-v}}
-          python script/package_kimodo_extension.py --payload build/kimodo --version "$version" --minimum-studio "$MINIMUM_STUDIO" \
-            --signing-key "$key" --output "dist/AdaStudio-Kimodo-$version-windows-x64.zip"
+          python script/package_kimodo_extension.py --payload build/kimodo --platform "$PLATFORM" --version "$version" \
+            --minimum-studio "$MINIMUM_STUDIO" --signing-key "$key" --output "dist/AdaStudio-Kimodo-$version-$PLATFORM.zip"
+          printf '%s' "$actual" | base64 -d | sha256sum | cut -d ' ' -f 1 > dist/publisher-sha256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: kimodo-windows-x64
-          path: dist/*.zip
+          name: kimodo-${{ matrix.platform }}
+          path: dist/*
           if-no-files-found: error
 
   release:
@@ -96,10 +129,14 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: kimodo-windows-x64
+          pattern: kimodo-*-x64
           path: dist
       - name: Attach the extension ZIP to a draft release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --verify-tag --draft --title "Kimodo for Ada Studio $GITHUB_REF_NAME" --generate-notes
+        run: |
+          cmp dist/kimodo-windows-x64/publisher-sha256.txt dist/kimodo-linux-x64/publisher-sha256.txt
+          printf 'Publisher signing key fingerprint (SHA-256)\n\n`%s`\n' "$(cat dist/kimodo-windows-x64/publisher-sha256.txt)" > release-notes.md
+          gh release create "$GITHUB_REF_NAME" dist/kimodo-*/*.zip dist/kimodo-windows-x64/publisher-sha256.txt --verify-tag --draft \
+            --title "Kimodo for Ada Studio $GITHUB_REF_NAME" --notes-file release-notes.md --generate-notes
