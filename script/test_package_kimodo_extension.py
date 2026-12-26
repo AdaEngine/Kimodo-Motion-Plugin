@@ -11,6 +11,7 @@ from package_kimodo_extension import COMMON_PAYLOAD, PLATFORMS, package
 
 
 OPENSSL = shutil.which("openssl") or str(Path("C:/Program Files/Git/usr/bin/openssl.exe"))
+TOOL = Path(__file__).resolve().parents[1] / "Tools" / "Kimodo"
 
 
 class KimodoPackageTests(unittest.TestCase):
@@ -24,7 +25,10 @@ class KimodoPackageTests(unittest.TestCase):
             root = Path(directory)
             payload = COMMON_PAYLOAD + binaries
             for name in payload:
-                (root / name).write_bytes(name.encode())
+                if name in ("Kimodo.ada", "Panel.ui"):
+                    shutil.copyfile(TOOL / name, root / name)
+                else:
+                    (root / name).write_bytes(name.encode())
             key = root / "test-key.pem"
             subprocess.run([OPENSSL, "genpkey", "-algorithm", "ED25519", "-out", str(key)], check=True)
             archive_path = root / "extension.zip"
@@ -40,11 +44,22 @@ class KimodoPackageTests(unittest.TestCase):
                 self.assertEqual(metadata.get("transport"), "native")
                 self.assertEqual(metadata["platform"], platform)
                 self.assertEqual(metadata["protocolVersion"], 4)
+                self.assertEqual(metadata["capability"], "animation.generate")
+                self.assertEqual(len(metadata["publisherKey"]), 44)
                 self.assertEqual(metadata["worker"], binaries[0])
                 self.assertNotIn("distribution", metadata)
                 self.assertIn("Panel.ui", metadata["files"])
                 self.assertIn("retarget.py", metadata["files"])
                 self.assertNotIn("panel", metadata)
+                # The native extension declares menu placement and localization in the signed tool.
+                tool = archive.read(metadata["entryPoint"]).decode("utf-8")
+                self.assertIn(f'id: "{metadata["extensionID"]}"', tool)
+                self.assertRegex(tool, r'placement:\s*"menuBar"')
+                self.assertRegex(tool, r'icon:\s*"animation"')
+                self.assertRegex(tool, r'context:\s*"asset\.model3D"')
+                self.assertIn('ui: "Panel.ui"', tool)
+                self.assertIn('tr("Generate", "Создать")', tool)
+                self.assertIn('binding: generateLabel', archive.read("Panel.ui").decode("utf-8"))
                 self.assertEqual(set(metadata["files"]), set(payload))
                 for name, digest in metadata["files"].items():
                     self.assertEqual(hashlib.sha256(archive.read(name)).hexdigest(), digest)

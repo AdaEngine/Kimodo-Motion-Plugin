@@ -7,12 +7,14 @@ Generate editable skeletal animation from a text description in Ada Studio on Wi
 1. Use a Studio build that supports native signed extensions with package protocol 4. Choose the `windows-x64` or `linux-x64` ZIP from [GitHub Releases](https://github.com/AdaEngine/Kimodo-Motion-Plugin/releases). The Linux package targets glibc-based Linux x64 distributions with Ubuntu 24.04 LTS as the validation target.
 2. In Studio, choose **File → Install Extension from File…** and compare the signing fingerprint with the publisher's. After installing, select Kimodo in **Studio Tools** and choose **Allow and Enable** for the current project.
 3. Install an NVIDIA driver that supports CUDA 12.8 on that operating system. After obtaining access to [Meta Llama 3](https://huggingface.co/meta-llama/Meta-Llama-3-8B-Instruct), run `hf auth login` from PowerShell on Windows or a native Linux terminal. If you have uv, you can run `uvx --from huggingface-hub hf auth login`. See [NVIDIA's setup guide](https://research.nvidia.com/labs/sil/projects/kimodo/docs/getting_started/installation.html#set-up-hugging-face-token).
-4. Open a supported humanoid in Animator. Choose **Plugins → Kimodo**, enter `A person takes two slow steps forward and waves once with their right hand.` and set the duration to 4 seconds. The duration field accepts 1 to 10 seconds.
+4. Open the [reference humanoid GLB](https://github.com/AdaEngine/Ada/blob/main/Tests/AdaAssetsTests/Fixtures/TestHumanoid.glb) or a model with the same [joint names and hierarchy](Tools/Kimodo/retarget.py) in Animator. Choose **Plugins → Kimodo**, enter `A person takes two slow steps forward and waves once with their right hand.` and set the duration to 4 seconds. The duration field accepts 1 to 10 seconds.
 5. Preview the animation, name it, and select **Save Clip…** to write editable keys to an `.animlib` library.
 
 On the first run, Kimodo provisions Python and CUDA-enabled PyTorch in the user's cache and downloads model weights. Windows uses Windows processes throughout. The default configuration encodes text on the CPU and generates motion on the NVIDIA GPU. Retrying an interrupted setup reuses verified downloads.
 
-Install the matching protocol 4 ZIP from the same publisher to upgrade an older release. Projects grant consent for the new release. Saved `.animlib` files remain portable. Kimodo uses the host's Hugging Face session and cache.
+The [original Windows preview](https://github.com/AdaEngine/Kimodo-Motion-Plugin/releases/tag/v0.1.0-preview.1) uses an earlier package format and WSL 2. To upgrade, install a native protocol 4 ZIP from the same publisher and grant consent for each project. Kimodo uses the host's Hugging Face session and cache.
+
+To remove Kimodo, choose **Disable Extension** and then **Uninstall Extension** in Studio Tools. Saved `.animlib` clips still play in Studio and exported games.
 
 ## Build and test
 
