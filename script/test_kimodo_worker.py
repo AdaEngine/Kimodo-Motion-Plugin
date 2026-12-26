@@ -57,8 +57,8 @@ class KimodoWorkerTests(unittest.TestCase):
 
     def test_invalid_duration_cannot_start_inference(self):
         status, events, has_result = self.run_request({
-            "protocolVersion": 2, "jobID": "e4525d34-7710-412a-8218-c06f39123307",
-            "prompt": "Wave with the right hand", "duration": 11, "binding": reference_rig(),
+            "protocolVersion": 3, "jobID": "e4525d34-7710-412a-8218-c06f39123307",
+            "parameters": {"prompt": "Wave with the right hand", "duration": "11"}, "binding": reference_rig(),
         })
         self.assertNotEqual(status, 0)
         self.assertEqual([event["status"] for event in events], ["invalidRequest"])
@@ -68,8 +68,8 @@ class KimodoWorkerTests(unittest.TestCase):
         binding = reference_rig()
         binding["nodes"].pop()
         status, events, has_result = self.run_request({
-            "protocolVersion": 2, "jobID": "e4525d34-7710-412a-8218-c06f39123307",
-            "prompt": "Wave with the right hand", "duration": 4, "binding": binding,
+            "protocolVersion": 3, "jobID": "e4525d34-7710-412a-8218-c06f39123307",
+            "parameters": {"prompt": "Wave with the right hand", "duration": "4,5"}, "binding": binding,
         })
         self.assertNotEqual(status, 0)
         self.assertEqual([event["status"] for event in events], ["unsupportedRig"])

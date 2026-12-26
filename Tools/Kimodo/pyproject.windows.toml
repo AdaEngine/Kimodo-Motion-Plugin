@@ -1,0 +1,18 @@
+[project]
+name = "ada-studio-kimodo"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["antlr4-python3-runtime==4.9.3", "kimodo==1.0.0", "torch==2.8.0"]
+
+[tool.uv]
+environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
+
+[tool.uv.sources]
+antlr4-python3-runtime = { path = "antlr4_python3_runtime-4.9.3-py3-none-any.whl" }
+kimodo = { path = "kimodo-1.0.0-cp312-cp312-win_amd64.whl" }
+torch = { index = "torch-cuda" }
+
+[[tool.uv.index]]
+name = "torch-cuda"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true

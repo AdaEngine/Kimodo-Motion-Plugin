@@ -1,7 +1,7 @@
 [project]
 name = "ada-studio-kimodo"
 version = "0.1.0"
-requires-python = ">=3.11,<3.12"
+requires-python = ">=3.12,<3.13"
 dependencies = ["antlr4-python3-runtime==4.9.3", "kimodo==1.0.0", "torch==2.8.0"]
 
 [tool.uv]
@@ -9,7 +9,7 @@ environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
 
 [tool.uv.sources]
 antlr4-python3-runtime = { path = "antlr4_python3_runtime-4.9.3-py3-none-any.whl" }
-kimodo = { path = "kimodo-1.0.0-cp311-cp311-linux_x86_64.whl" }
+kimodo = { path = "kimodo-1.0.0-cp312-cp312-linux_x86_64.whl" }
 torch = { index = "torch-cuda" }
 
 [[tool.uv.index]]
